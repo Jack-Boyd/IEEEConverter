@@ -1,29 +1,59 @@
-#include <bitset>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <string>
 
-std::string ieee754(float value) {
+template <typename T> struct IEEE754Traits;
+
+template <> struct IEEE754Traits<float> {
+  using UIntType = uint32_t;
+  static constexpr int ExponentBits = 8;
+  static constexpr int MantissaBits = 23;
+  static constexpr int Bias = 127;
+};
+
+template <> struct IEEE754Traits<double> {
+  using UIntType = uint64_t;
+  static constexpr int ExponentBits = 11;
+  static constexpr int MantissaBits = 52;
+  static constexpr int Bias = 1023;
+};
+
+template <typename T> std::string ieee754(T value) {
+  using Traits = IEEE754Traits<T>;
+  using UIntType = typename Traits::UIntType;
+
   bool sign = value < 0;
   std::string signBit = sign ? "1" : "0";
 
-  double absValue = std::abs(value);
-
-  double integer_d = 0;
-  double fraction = std::modf(absValue, &integer_d);
-  std::cout << integer_d << " " << fraction << "\n";
-
-  int integer = static_cast<int>(integer_d);
-
-  int exponent = 0;
-  int temp = integer;
-  while (temp > 1) {
-    temp >>= 1;
-    exponent++;
+  if (value == 0.0) {
+    return signBit +
+           std::string(Traits::ExponentBits + Traits::MantissaBits, '0');
   }
-  int biased = 127 + exponent;
+  if (std::isinf(value)) {
+    return signBit + std::string(Traits::ExponentBits, '1') +
+           std::string(Traits::MantissaBits, '0');
+  }
+  if (std::isnan(value)) {
+    return "0" + std::string(Traits::ExponentBits, '1') + "1" +
+           std::string(Traits::MantissaBits - 1, '0');
+  }
 
-  std::string exponentBits = std::bitset<8>(biased).to_string();
+  T absValue = std::abs(value);
+  int exponent = 0;
+
+  int integer = 0;
+  T normFraction = std::frexp(absValue, &integer);
+
+  exponent = integer - 1;
+  unsigned long biased = Traits::Bias + exponent;
+  std::string exponentBits;
+
+  for (int i = Traits::ExponentBits - 1; i >= 0; i--) {
+    exponentBits += ((biased >> i) & 1) ? '1' : '0';
+  }
+  normFraction *= 2.0;
+  normFraction -= 1.0;
   std::string mantissa = "";
 
   int remaining = integer - (1 << exponent);
@@ -31,11 +61,11 @@ std::string ieee754(float value) {
     mantissa += ((remaining >> i) & 1) ? '1' : '0';
   }
 
-  while (mantissa.size() < 23) {
-    fraction *= 2;
-    if (fraction >= 1.0) {
+  for (int i = 0; i < Traits::MantissaBits; ++i) {
+    normFraction *= 2;
+    if (normFraction >= 1.0) {
       mantissa += "1";
-      fraction -= 1.0;
+      normFraction -= 1.0;
     } else {
       mantissa += "0";
     }
@@ -45,9 +75,13 @@ std::string ieee754(float value) {
 }
 
 int main() {
-  float value = 35.0125f;
-  std::string floatBits = ieee754(value);
+  float fValue = 35.0125f;
+  std::string floatBits = ieee754(fValue);
+
+  double dValue = 35.0125;
+  std::string doubleBits = ieee754(dValue);
 
   std::cout << "IEEE754:   " << floatBits << "\n";
+  std::cout << "IEEE754:   " << doubleBits << "\n";
   return 0;
 }
